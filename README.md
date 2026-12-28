@@ -42,6 +42,7 @@ Old Bridge 2010, Foley's Bridge 2310, Ivy Bridge 2770.
 
 ## Map data and licences
 
+- The code is under the [MIT licence](LICENSE). The map data and art below keep their own terms.
 - `crates/sim/data/course.txt`: contains information from [OpenStreetMap](https://www.openstreetmap.org/copyright),
   available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). If you publish the game,
   keep the credit and offer this file under the same licence.
