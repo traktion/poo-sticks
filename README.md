@@ -49,6 +49,7 @@ Old Bridge 2010, Foley's Bridge 2310, Ivy Bridge 2770.
 - Heights in both files in `crates/sim/data`: contains public sector information licensed under the
   [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
   (Land & Property Services, OSNI 10 m DTM).
+- Everything in `assets/polyhaven` is CC0 (public domain), from [Poly Haven](https://polyhaven.com). See `SOURCES.md` there.
 
 ## Tests
 
