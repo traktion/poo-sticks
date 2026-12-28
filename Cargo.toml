@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/sim", "crates/game"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+bevy = { version = "0.19.1", features = ["jpeg", "hdr", "wav"] }
+glam = "0.32"
+
+# Playable frame rates in dev builds: optimise dependencies fully, our code lightly.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package.sticks-sim]
+opt-level = 3
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.release]
+lto = "thin"

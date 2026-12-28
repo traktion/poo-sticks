@@ -1,0 +1,10 @@
+[package]
+name = "poo-sticks"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bevy.workspace = true
+sticks-sim = { path = "../sim" }
+meshopt = "0.6"
+half = "2"
