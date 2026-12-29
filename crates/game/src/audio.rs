@@ -421,6 +421,7 @@ pub fn play(mut commands: Commands, events: Res<Happenings>, storm: Res<Storm>, 
         let mut go = |h: &Handle<AudioSource>, v: f32, speed: f32| go(h, v * near, speed);
         match *e {
             Event::Splash(p) => go(&s.splash, 0.3 + 0.7 * p, 1.25 - 0.4 * p),
+            Event::Leap(_) => go(&s.splash, 0.45, 1.5),
             Event::Slapped => go(&s.splash, 0.9, 1.4),
             Event::Stroke(_) => go(&s.dip, 0.35, vary),
             Event::Knock(p) => go(&s.knock, 0.25 + 0.6 * p, vary),

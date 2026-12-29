@@ -55,6 +55,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let threads = flowing(in.uv, speed, vec2<f32>(0.06, 2.9)).b * 0.75 + small.b * 0.25;
     foam = mix(foam, 0.18 + 0.72 * smoothstep(0.35, 0.8, threads), veil);
 
+    if !front {
+        // From below: bright straight up, where daylight comes through, and dark mirror further off.
+        let window = smoothstep(0.25, 0.85, abs(dot(n, v)) + (small.b - 0.5) * 0.25);
+        let glow = mix(vec3<f32>(0.035, 0.075, 0.055), vec3<f32>(0.30, 0.40, 0.33), window) + 0.35 * foam;
+        var below: FragmentOutput;
+        pbr.material.base_color.a = 1.0;
+        below.color = main_pass_post_lighting_processing(pbr, vec4<f32>(glow, mix(0.94, 0.45, window * (1.0 - foam))));
+        return below;
+    }
+
     // Peat-stained mountain water: amber where shallow, bottle green to near black where deep.
     let shallow = vec3<f32>(0.115, 0.085, 0.035);
     let deep = vec3<f32>(0.010, 0.022, 0.016);

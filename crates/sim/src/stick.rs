@@ -65,6 +65,8 @@ pub enum Event {
     Launch,
     Caw,
     Nip,
+    /// A trout broke the surface here, going up or coming down.
+    Leap(Vec3),
     Bark,
     Grabbed,
     Escaped,

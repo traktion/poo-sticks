@@ -414,6 +414,7 @@ pub struct Rock {
     pub mat: Handle<StandardMaterial>,
     pub radius: f32,
     pub top: f32,
+    pub bottom: f32,
 }
 
 pub fn rock_paths() -> Vec<(String, usize)> {
@@ -453,7 +454,7 @@ pub fn build(commands: &mut Commands, kit: Kit, a: &Assets3, mirror: Handle<Imag
         commands.spawn((Mesh3d(kit.meshes.add(m)), MeshMaterial3d(terrain.clone()), mirrored(), NotShadowCaster));
     }
     let water = kit.water.add(Water {
-        base: StandardMaterial { alpha_mode: AlphaMode::Blend, ..default() },
+        base: StandardMaterial { alpha_mode: AlphaMode::Blend, cull_mode: None, ..default() },
         extension: WaterExt {
             water: WaterUniform { mirror_on: 1.0, ..default() },
             ripple: kit.images.add(art::ripples()),
@@ -536,17 +537,27 @@ pub fn build(commands: &mut Commands, kit: Kit, a: &Assets3, mirror: Handle<Imag
                 mat: mat.clone(),
                 radius: (bb.1.x - bb.0.x + bb.1.z - bb.0.z) / 4.0,
                 top: bb.1.y,
+                bottom: bb.0.y,
             }
         })
         .collect();
-    let place_rock = |commands: &mut Commands, rock: &Rock, p: Vec2, surface: f32, r: f32, top: f32, yaw: f32| {
-        let k = r * 1.08 / rock.radius;
-        let ky = (top / rock.top).max(k * 0.55).min(k * 1.5);
-        let t = Transform::from_translation(v3(p, surface + top - rock.top * ky))
-            .with_rotation(Quat::from_rotation_y(yaw))
-            .with_scale(Vec3::new(k, ky, k));
+    // Sets a rock so that it stands `top` above `base`, measured along `up`, and reaches at least `root` below.
+    let set_rock = |commands: &mut Commands, rock: &Rock, base: Vec3, up: Vec3, size: Vec2, top: f32, root: f32, yaw: f32| {
+        let k = size * 1.08 / rock.radius;
+        let ky = (top / rock.top).max(k.y * 0.55).min(k.y * 1.5).max((top + root) / (rock.top - rock.bottom));
+        let t = Transform::from_translation(base + up * (top - rock.top * ky))
+            .with_rotation(Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(yaw))
+            .with_scale(Vec3::new(k.x, ky, k.y));
         commands.spawn((Mesh3d(rock.near.clone()), MeshMaterial3d(rock.mat.clone()), t, mirrored(), VisibilityRange::abrupt(0.0, 22.0)));
         commands.spawn((Mesh3d(rock.far.clone()), MeshMaterial3d(rock.mat.clone()), t, mirrored(), NotShadowCaster, VisibilityRange::abrupt(22.0, 120.0)));
+    };
+    let place_rock = |commands: &mut Commands, rock: &Rock, p: Vec2, surface: f32, r: f32, top: f32, yaw: f32| {
+        set_rock(commands, rock, v3(p, surface), Vec3::Y, Vec2::splat(r), top, 0.3 * r, yaw);
+    };
+    // Which way the ground faces over the breadth of a rock.
+    let lie = |p: Vec2, s: f32, r: f32| {
+        let h = |o: Vec2| river.ground(p + o, river.locate(p + o, s));
+        Vec3::new(h(Vec2::NEG_X * r) - h(Vec2::X * r), 2.0 * r, h(Vec2::NEG_Y * r) - h(Vec2::Y * r)).normalize()
     };
     let sticks: Vec<Handle<Mesh>> = (0..5).map(|i| kit.meshes.add(log_mesh(2.0, 0.06, 20 + i))).collect();
     let mut log_spans: HashMap<usize, (Vec2, Vec2, f32)> = HashMap::default();
@@ -555,7 +566,18 @@ pub fn build(commands: &mut Commands, kit: Kit, a: &Assets3, mirror: Handle<Imag
         match o.kind {
             SolidKind::Rock => {
                 let rock = &rocks[(o.seed * rocks.len() as f32) as usize % rocks.len()];
-                place_rock(commands, rock, o.pos, surface, o.r, o.top, o.seed * 40.0);
+                // Under the water it stands on a broader footing that goes down into the bed.
+                let bed = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].iter()
+                    .map(|e| { let p = o.pos + *e * o.r; river.ground(p, river.locate(p, o.s)) })
+                    .fold(f32::MAX, f32::min);
+                let crest = surface - 0.06;
+                // The two overlap deeply, so that they read as one stone.
+                let root = 0.25 + 0.6 * (crest - bed).max(0.0);
+                set_rock(commands, rock, v3(o.pos, surface), Vec3::Y, Vec2::splat(o.r), o.top, root, o.seed * 40.0);
+                if crest - bed > 0.12 {
+                    let foot = &rocks[(o.seed * 53.0) as usize % rocks.len()];
+                    set_rock(commands, foot, v3(o.pos, crest), Vec3::Y, Vec2::splat(o.r * 1.3), 0.0, crest - bed + 0.15, o.seed * 40.0 + 1.0);
+                }
             }
             // Built with the bridges, below.
             SolidKind::SteppingStone | SolidKind::Pier => {}
@@ -602,7 +624,9 @@ pub fn build(commands: &mut Commands, kit: Kit, a: &Assets3, mirror: Handle<Imag
                 let l = Loc { s, d };
                 let r = rng.range(0.25, 1.0) * if rocky >= 1.0 { 1.25 } else { 1.0 };
                 let g = river.ground(p, l);
-                place_rock(commands, &rocks[rng.index(rocks.len())], p, g, r, r * rng.range(0.3, 0.7), rng.range(0.0, 6.3));
+                // Bedded into the slope, not sticking out of it.
+                let (rock, top) = (&rocks[rng.index(rocks.len())], r * rng.range(0.3, 0.7));
+                set_rock(commands, rock, v3(p, g), lie(p, s, r * 0.8), Vec2::splat(r), top, 0.45 * r, rng.range(0.0, 6.3));
             }
         }
         s += rng.range(0.9, 2.2);
@@ -774,13 +798,11 @@ pub fn build(commands: &mut Commands, kit: Kit, a: &Assets3, mirror: Handle<Imag
             if dice.chance(shelf) && !built_on(p, river.locate_global(p)) {
                 let rock = &rocks[k];
                 let long = dice.range(1.5, 2.3);
-                let scale = Vec3::new(r * long, r * 0.42, r) / rock.radius;
-                let y = river.surface(s) + dice.range(0.1, 0.4) - rock.top * scale.y * 0.35;
-                let t = Transform::from_translation(v3(p, y))
-                    .with_rotation(yaw_quat(q.heading) * Quat::from_rotation_x(side * -tilt))
-                    .with_scale(scale);
-                commands.spawn((Mesh3d(rock.near.clone()), MeshMaterial3d(rock.mat.clone()), t, mirrored(), VisibilityRange::abrupt(0.0, 22.0)));
-                commands.spawn((Mesh3d(rock.far.clone()), MeshMaterial3d(rock.mat.clone()), t, mirrored(), NotShadowCaster, VisibilityRange::abrupt(22.0, 90.0)));
+                // Long ways on to the stream, whatever the tilt of the bank.
+                let up = lie(p, s, r).lerp(Vec3::Y, tilt).normalize();
+                let along = Quat::from_rotation_arc(Vec3::Y, up).inverse() * v3(Vec2::from_angle(q.heading), 0.0);
+                let base = v3(p, river.ground(p, river.locate(p, s)));
+                set_rock(commands, rock, base, up, Vec2::new(r * long, r), dice.range(0.15, 0.35), 0.45 * r, (-along.z).atan2(along.x));
             }
             let (k, over, size) = (dice.index(4), dice.range(-0.5, 0.9), dice.range(0.8, 1.4));
             let (at, d) = (s + dice.range(-0.8, 0.8), side * (q.w + over));

@@ -215,3 +215,32 @@ fn the_course_follows_the_survey() {
         }
     }
 }
+
+#[test]
+fn trout_jump_where_they_can_be_seen() {
+    let mut g = Game::new();
+    let first = g.creatures.iter().position(|c| c.kind == CreatureKind::Trout).unwrap();
+    let s = g.creatures[first].trigger_s - 3.0;
+    let river = River::new();
+    g.sticks[0].place(&river, s, 0.0);
+    let (mut splashes, mut nips, mut nips_in_air, mut top) = (0, 0, 0, f32::MIN);
+    for _ in 0..(25.0 / DT) as usize {
+        // Paddling steadily scares fish, so drift.
+        g.step(Input::default());
+        let c = g.creatures[first];
+        if c.leap > 0.0 {
+            top = top.max(c.pos.y - river.surface(g.loc.s));
+        }
+        for (who, e) in std::mem::take(&mut g.events) {
+            match e {
+                Event::Leap(_) if who == 0 => splashes += 1,
+                Event::Nip if who == 0 => { nips += 1; nips_in_air += (c.leap > 0.0) as u32; }
+                _ => {}
+            }
+        }
+    }
+    println!("{splashes} splashes, {nips} nips, {top:.2} m up");
+    assert!(splashes >= 2 && splashes % 2 == 0, "it should come out of the water and go back in");
+    assert!(top > 0.45, "too low to notice: {top}");
+    assert!(nips > 0 && nips == nips_in_air, "every nibble should be in plain sight");
+}

@@ -40,6 +40,11 @@ pub struct Creature {
     pub prey: usize,
     /// Seconds left of blinking after a faceful of water.
     pub dazed: f32,
+    /// How far through a jump a trout is, 0 to 1. Zero when it is not jumping.
+    pub leap: f32,
+    pub takeoff: Vec3,
+    /// Seconds until it may jump again.
+    pub rest: f32,
     /// Tells apart animals of one kind: coats, and which side they come in from.
     pub breed: usize,
 }
@@ -88,7 +93,7 @@ pub fn populate(river: &River) -> Vec<Creature> {
             let home = vec3(p.x, y, p.y);
             Creature {
                 kind, state: CreatureState::Waiting, pos: home, yaw: river.sample(s).heading + 3.0,
-                home, nest: home, trigger_s, t: 0.0, target: home, count: 0, prey: 0, dazed: 0.0,
+                home, nest: home, trigger_s, t: 0.0, target: home, count: 0, prey: 0, dazed: 0.0, leap: 0.0, takeoff: home, rest: 0.0,
                 breed: plan[..i].iter().filter(|p| p.0 == kind).count(),
             }
         })
@@ -115,6 +120,11 @@ fn travel(river: &River, c: &mut Creature, to: Vec2, speed: f32, ride: f32, hint
     c.pos.y += (y - c.pos.y) * 10.0 * DT;
     dist
 }
+
+/// Seconds a trout is in the air, how high it goes, and how near it comes before jumping.
+const LEAP_TIME: f32 = 0.85;
+const LEAP_RISE: f32 = 0.62;
+const LEAP_REACH: f32 = 1.25;
 
 const DOG_SPEED: f32 = 2.55;
 const BEAVER_SPEED: f32 = 2.2;
@@ -256,24 +266,52 @@ pub fn step(g: &mut Game) {
                 }
             }
             (Trout, Active) => {
-                let speed = if c.t < 1.2 { 1.4 } else { 2.1 };
-                let hurry: f32 = if gap < 0.9 { 0.35 } else { speed };
-                let to = prey.pos.xz();
-                travel(river, &mut c, to, hurry.max(v.length().min(speed)), -0.22, l.s);
-                // Trout are easily frightened.
-                if gap < 1.1 && gap > 0.3 && splashed && prey.cadence > 0.35 {
-                    go(&mut c, Leaving);
-                } else if gap < 0.3 && c.target.x > 2.2 && prey.mode == Mode::Float {
-                    c.target.x = 0.0;
-                    c.count += 1;
-                    let along = prey.rng.range(-0.9, 0.2);
-                    prey.damage(along, false);
-                    prey.log.push(Event::Nip);
-                } else {
-                    // `target.x` is the time since the last nip.
-                    c.target.x = if c.t < 2.0 * DT { 1.5 } else { c.target.x + DT };
+                if c.leap > 0.0 {
+                    // Clean over the stick, with a nibble on the way, from `takeoff` to `target`.
+                    let before = c.leap;
+                    c.leap += DT / LEAP_TIME;
+                    let k = c.leap.min(1.0);
+                    let p = c.takeoff.xz().lerp(c.target.xz(), k);
+                    let y = river.surface(river.locate(p, l.s).s) - 0.2 + (LEAP_RISE + 0.2) * 4.0 * k * (1.0 - k);
+                    c.pos = vec3(p.x, y, p.y);
+                    if before < 0.5 && k >= 0.5 && c.pos.xz().distance(prey.pos.xz()) < 0.55 && prey.mode == Mode::Float && !prey.airborne {
+                        let along = prey.rng.range(-0.9, 0.2);
+                        prey.damage(along, false);
+                        prey.log.push(Event::Nip);
+                    }
+                    if k >= 1.0 {
+                        prey.log.push(Event::Leap(c.pos));
+                        c.leap = 0.0;
+                        c.rest = 2.2;
+                        if c.count >= 2 {
+                            go(&mut c, Leaving);
+                        }
+                    }
+                    g.creatures[i] = c;
+                    continue;
                 }
-                if c.count >= 2 || c.t > 16.0 || !free {
+                let speed = if c.t < 1.2 { 1.4 } else { 2.1 };
+                c.rest = (c.rest - DT).max(0.0);
+                // Between jumps it hangs back a little, its back just breaking the surface.
+                let to = prey.pos.xz();
+                let pace = if gap < 1.6 && c.rest > 0.0 { v.length().min(speed) * 0.7 } else { speed.max(v.length().min(speed)) };
+                travel(river, &mut c, to, pace, -0.13, l.s);
+                // Trout are easily frightened.
+                if gap < 2.0 && gap > 0.3 && splashed && prey.cadence > 0.35 {
+                    go(&mut c, Leaving);
+                } else if gap < LEAP_REACH && c.rest <= 0.0 && prey.mode == Mode::Float && !prey.airborne {
+                    // Aimed at where the stick will be when it is half way over.
+                    let over = to + v * LEAP_TIME * 0.5;
+                    let from = c.pos.xz();
+                    let on = over + (over - from).normalize_or(prey.forward()) * (over - from).length().max(0.5);
+                    c.takeoff = c.pos;
+                    c.target = vec3(on.x, c.pos.y, on.y);
+                    c.yaw = heading_of(on - from);
+                    c.leap = DT / LEAP_TIME;
+                    c.count += 1;
+                    prey.log.push(Event::Leap(c.pos));
+                }
+                if c.leap <= 0.0 && (c.t > 16.0 || !free) {
                     go(&mut c, Leaving);
                 }
             }

@@ -188,6 +188,7 @@ pub fn react(events: Res<crate::Happenings>, sim: Res<Sim>, mut fx: ResMut<Parti
                 let r = sticks_sim::river::right_of(g.yaw) * side * 0.4;
                 fx.splash(g.pos + Vec3::new(r.x, 0.02, r.y), 0.02, g.vel);
             }
+            Event::Leap(p) => fx.splash(p.with_y(sim.0.river.surface(g.loc.s)), 0.35, Vec3::ZERO),
             Event::Slapped => fx.splash(g.pos + Vec3::Y * 0.05, 0.6, Vec3::ZERO),
             Event::LeafLost(p) => fx.leaves(p, 3, 0.1, 0.3),
             Event::TwigLost(p) => fx.leaves(p, 9, 0.2, 0.3),

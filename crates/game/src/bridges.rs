@@ -313,7 +313,7 @@ pub fn footbridge(river: &River) -> (Mesh, Mesh) {
     let mut b = Build::default();
     let top = FOOTBRIDGE_DECK - 0.32;
     let (lx, lz) = (0.85, 0.52);
-    let mut y = -0.9;
+    let mut y = -1.7;
     while y < top {
         let h = rng.range(0.24, 0.4).min(top - y + 0.02);
         for (n, a, half, deep) in [(Vec3::X, Vec3::Z, lz, lx), (Vec3::NEG_X, Vec3::Z, lz, lx), (Vec3::Z, Vec3::X, lx, lz), (Vec3::NEG_Z, Vec3::X, lx, lz)] {
@@ -333,7 +333,7 @@ pub fn footbridge(river: &River) -> (Mesh, Mesh) {
     }
     for (n, a, half, deep) in [(Vec3::X, Vec3::Z, lz, lx), (Vec3::NEG_X, Vec3::Z, lz, lx), (Vec3::Z, Vec3::X, lx, lz), (Vec3::NEG_Z, Vec3::X, lx, lz)] {
         let p = n * (deep - 0.03);
-        let q = [p - a * half * 0.9 - Vec3::Y, p + a * half * 0.9 - Vec3::Y, p + a * half * 0.9 + Vec3::Y * top, p - a * half * 0.9 + Vec3::Y * top];
+        let q = [p - a * half * 0.9 - Vec3::Y * 1.7, p + a * half * 0.9 - Vec3::Y * 1.7, p + a * half * 0.9 + Vec3::Y * top, p - a * half * 0.9 + Vec3::Y * top];
         dark_face(&mut b, q, 0.5);
         dark_face(&mut b, [q[1], q[0], q[3], q[2]], 0.5);
     }

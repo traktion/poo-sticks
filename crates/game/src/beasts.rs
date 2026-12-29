@@ -7,6 +7,12 @@ use sticks_sim::{CreatureKind, CreatureState, Mode, rng::Rng};
 pub struct Beast(usize);
 #[derive(Component)]
 pub struct Robin;
+/// The robin on its way home after setting somebody down.
+pub struct Parting {
+    from: Vec3,
+    yaw: f32,
+    age: f32,
+}
 #[derive(Component, Clone, Copy)]
 pub enum Part {
     Wing(f32),
@@ -312,7 +318,7 @@ pub fn animate(
     sim: Res<Sim>, time: Res<Time>, phase: Res<State<Phase>>,
     mut beasts: Query<(&Beast, &mut Transform, &mut Visibility, &Children), Without<Part>>,
     mut parts: Query<(&Part, &mut Transform), Without<Robin>>,
-    mut robin: Query<(&mut Transform, &mut Visibility, &Children), (With<Robin>, Without<Beast>, Without<Part>)>,
+    mut robin: Query<(&mut Transform, &mut Visibility, &Children), (With<Robin>, Without<Beast>, Without<Part>)>, mut parting: Local<Option<Parting>>,
 ) {
     let g = &sim.0;
     let t = time.elapsed_secs();
@@ -333,7 +339,14 @@ pub fn animate(
         match c.kind {
             CreatureKind::Dog if swimming => { p.y -= 0.36; tilt = 0.12; }
             CreatureKind::Dog if c.state == CreatureState::Leaving && c.t < 3.0 && c.t > 0.8 => roll = 0.35 * (t * 38.0).sin(),
-            CreatureKind::Trout => roll = 0.1 * (t * 9.0).sin(),
+            CreatureKind::Trout => {
+                roll = 0.1 * (t * 9.0).sin();
+                if c.leap > 0.0 {
+                    // Nose up on the way out of the water, down on the way back in.
+                    tilt = 1.0 * (1.0 - 2.0 * c.leap);
+                    roll = 0.5 * (c.leap * 9.0).sin();
+                }
+            }
             CreatureKind::Beaver | CreatureKind::Otter => { p.y += 0.02 * (t * 3.0).sin(); tilt = 0.06; }
             CreatureKind::Crow => tilt = if c.state == CreatureState::Active { -0.5 } else if c.state == CreatureState::Leaving { 0.35 } else { 0.0 },
             _ => {}
@@ -341,7 +354,8 @@ pub fn animate(
         if c.dazed > 0.0 {
             roll += 0.3 * (t * 34.0).sin();
         }
-        let wag = if c.kind == CreatureKind::Trout { 0.25 * (t * 12.0).sin() } else { 0.0 };
+        let wag = if c.kind == CreatureKind::Trout { 0.25 * (t * if c.leap > 0.0 { 30.0 } else { 12.0 }).sin() } else { 0.0 };
+        tr.scale = Vec3::splat(if c.kind == CreatureKind::Trout { 1.45 } else { 1.0 });
         tr.translation = p;
         tr.rotation = yaw_quat(c.yaw + wag) * Quat::from_rotation_z(tilt) * Quat::from_rotation_x(roll);
         for k in kids {
@@ -369,13 +383,27 @@ pub fn animate(
         let up = Vec3::new(0.0, 0.17, 0.0);
         // Whoever needs a lift. Only one is ever carried at a time.
         let who = g.sticks.iter().position(|s| s.mode == Mode::Robin);
-        let show = who.is_some() && matches!(phase.get(), Phase::Play | Phase::Outro);
-        let g = &g.sticks[who.unwrap_or(0)];
-        *vis = if show { Visibility::Inherited } else { Visibility::Hidden };
-        let k = (g.robin_t / 0.25).min(1.0);
-        let k = k * k * (3.0 - 2.0 * k);
-        tr.translation = (g.pos + Vec3::new(4.0, 5.0, -3.0)).lerp(g.pos + up, k);
-        tr.rotation = yaw_quat(g.yaw);
+        let playing = matches!(phase.get(), Phase::Play | Phase::Outro);
+        if let Some(who) = who {
+            let g = &g.sticks[who];
+            let k = (g.robin_t / 0.25).min(1.0);
+            let k = k * k * (3.0 - 2.0 * k);
+            tr.translation = (g.pos + Vec3::new(4.0, 5.0, -3.0)).lerp(g.pos + up, k);
+            tr.rotation = yaw_quat(g.yaw);
+            *parting = Some(Parting { from: tr.translation, yaw: g.yaw, age: 0.0 });
+        } else if let Some(p) = parting.as_mut() {
+            // Its job done, it hovers a moment, then flies off ahead and up into the trees.
+            p.age += time.delta_secs();
+            let go = (p.age - 0.5).max(0.0);
+            let turn = 0.55 * (go / 1.5).min(1.0);
+            let ahead = Vec2::from_angle(p.yaw + turn * 0.6) * (0.9 * go * go).min(5.0 * go);
+            tr.translation = p.from + Vec3::new(ahead.x, 0.25 * p.age.min(0.5) + 0.2 * go * go, ahead.y);
+            tr.rotation = yaw_quat(p.yaw + turn) * Quat::from_rotation_z(0.5 * (go * 1.5).min(1.0)) * Quat::from_rotation_x(turn * 0.8);
+            if p.age > 6.0 {
+                *parting = None;
+            }
+        }
+        *vis = if playing && parting.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         tr.scale = Vec3::splat(1.7);
         for c in kids {
             if let Ok((Part::Wing(z), mut q)) = parts.get_mut(*c) {
